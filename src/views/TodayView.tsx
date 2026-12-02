@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { EntryRow } from '@/components/EntryRow'
 import { Icon } from '@/components/Icon'
+import { ImportSheet } from '@/components/ImportSheet'
 import { ItemEditor } from '@/components/ItemEditor'
 import { MonthPicker } from '@/components/MonthPicker'
 import { NextBanner } from '@/components/NextBanner'
@@ -26,6 +27,7 @@ export function TodayView() {
   const [editing, setEditing] = useState<Todo | null | 'new'>(null)
   const [editingItem, setEditingItem] = useState<DayItem | null>(null)
   const [preview, setPreview] = useState<{ url: string; name: string } | null>(null)
+  const [importOpen, setImportOpen] = useState(false)
 
   const entries = useMemo(
     () => buildPlan(store.todos, store.items, dateKey),
@@ -145,6 +147,10 @@ export function TodayView() {
                 <Icon name="image" size={14} />
                 导出报告
               </button>
+              <button className="btn small" onClick={() => setImportOpen(true)}>
+                <Icon name="download" size={14} />
+                导入计划
+              </button>
             </div>
           </div>
           <ProgressRing rate={stats.rate} size={84} stroke={8} />
@@ -203,6 +209,7 @@ export function TodayView() {
           onClose={() => setEditingItem(null)}
         />
       )}
+      {importOpen && <ImportSheet dateKey={dateKey} onClose={() => setImportOpen(false)} />}
       {preview && <SharePreview dataUrl={preview.url} filename={preview.name} onClose={() => setPreview(null)} />}
     </>
   )

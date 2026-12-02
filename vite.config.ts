@@ -38,9 +38,22 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // OCR 资源约 10MB，不能进首屏预缓存，改为首次使用时按需缓存。
+        globIgnores: ['ocr/**'],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,
+        runtimeCaching: [
+          {
+            urlPattern: /\/ocr\/.*/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'kairos-ocr',
+              expiration: { maxEntries: 8, maxAgeSeconds: 365 * 24 * 3600 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
       },
       devOptions: { enabled: false },
     }),
