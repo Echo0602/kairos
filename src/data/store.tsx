@@ -29,6 +29,8 @@ interface StoreValue {
   addItem: (dateKey: string, title: string) => Promise<void>
   updateItem: (item: DayItem) => Promise<void>
   removeItem: (id: string) => Promise<void>
+  getDayOrder: (dateKey: string) => Promise<string[]>
+  setDayOrder: (dateKey: string, ids: string[]) => Promise<void>
   saveSettings: (patch: Partial<Settings>) => Promise<void>
   startSession: (label: string, plannedMin: number) => Promise<string>
   endSession: (id: string, completed: boolean) => Promise<void>
@@ -141,6 +143,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     await db.deleteDayItem(id)
   }, [])
 
+  const getDayOrder = useCallback(async (dateKey: string) => {
+    return (await db.getDayOrder(dateKey)) ?? []
+  }, [])
+
+  const setDayOrder = useCallback(async (dateKey: string, ids: string[]) => {
+    await db.putDayOrder(dateKey, ids)
+  }, [])
+
   const saveSettings = useCallback(async (patch: Partial<Settings>) => {
     const prev = settingsRef.current
     if (!prev) return
@@ -195,6 +205,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       addItem,
       updateItem,
       removeItem,
+      getDayOrder,
+      setDayOrder,
       saveSettings,
       startSession,
       endSession,
@@ -203,6 +215,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [
     loaded, now, todos, items, sessions, settings, todayEntries, next,
     saveTodo, removeTodo, toggleEntry, addItem, updateItem, removeItem,
+    getDayOrder, setDayOrder,
     saveSettings, startSession, endSession, reload,
   ])
 

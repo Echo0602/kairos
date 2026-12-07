@@ -23,7 +23,12 @@ export function entryTime(e: PlanEntry): number {
 }
 
 /** 某一天「计划里有什么」：当天发生的事件 + 到期/逾期的任务 + 当天临时项。 */
-export function buildPlan(todos: Todo[], items: DayItem[], dateKey: string): PlanEntry[] {
+export function buildPlan(
+  todos: Todo[],
+  items: DayItem[],
+  dateKey: string,
+  order?: string[] | null,
+): PlanEntry[] {
   const entries: PlanEntry[] = []
   for (const todo of todos) {
     if (todo.archived) continue
@@ -43,6 +48,13 @@ export function buildPlan(todos: Todo[], items: DayItem[], dateKey: string): Pla
     if (item.dateKey === dateKey) entries.push({ type: 'item', id: `item:${item.id}`, item })
   }
   entries.sort((a, b) => entryTime(a) - entryTime(b))
+  if (order && order.length > 0) {
+    entries.sort((a, b) => {
+      const ia = order.indexOf(a.id)
+      const ib = order.indexOf(b.id)
+      return (ia === -1 ? Number.MAX_SAFE_INTEGER : ia) - (ib === -1 ? Number.MAX_SAFE_INTEGER : ib)
+    })
+  }
   return entries
 }
 

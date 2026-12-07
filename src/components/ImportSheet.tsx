@@ -97,10 +97,6 @@ export function ImportSheet({ dateKey, onClose }: { dateKey: string; onClose: ()
           </div>
           {mode === 'image' ? (
             <>
-              <p className="small muted" style={{ margin: 0 }}>
-                适合消息截图、课表、通知等打印体文字；手写体识别不了。识别全程在本机完成，不上传。
-                首次使用需加载约 6MB 识别包，之后离线可用。
-              </p>
               <input
                 ref={fileRef}
                 type="file"
@@ -116,6 +112,10 @@ export function ImportSheet({ dateKey, onClose }: { dateKey: string; onClose: ()
                 <Icon name="image" size={16} />
                 选择图片
               </button>
+              <p className="small muted" style={{ margin: 0 }}>
+                适合消息截图、课表、通知等打印体文字，手写体识别不了。识别全程在本机完成、不上传；首次需加载约
+                6MB 识别包，之后离线可用。
+              </p>
             </>
           ) : (
             <>
@@ -150,7 +150,7 @@ export function ImportSheet({ dateKey, onClose }: { dateKey: string; onClose: ()
       {phase === 'drafts' && (
         <div className="form">
           <p className="small muted" style={{ margin: 0 }}>
-            勾选要导入的条目，认错的行取消勾选即可；导入后仍可逐条编辑。
+            勾选要导入到 {fmtDateZh(dateKey)} 的条目，认错的行取消勾选即可；导入后仍可逐条编辑。
           </p>
           <div className="card" style={{ padding: 4, boxShadow: 'none' }}>
             {drafts.map((d, i) => (
@@ -182,7 +182,7 @@ export function ImportSheet({ dateKey, onClose }: { dateKey: string; onClose: ()
               onClick={() => void doImport()}
             >
               <Icon name="plus" size={16} />
-              加入 {fmtDateZh(dateKey)}（{checked.filter(Boolean).length} 条）
+              加入（{checked.filter(Boolean).length} 条）
             </button>
           </div>
         </div>

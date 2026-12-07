@@ -8,10 +8,14 @@ export function EntryRow({
   entry,
   onToggle,
   onEdit,
+  onUp,
+  onDown,
 }: {
   entry: PlanEntry
   onToggle: () => void
   onEdit?: () => void
+  onUp?: () => void
+  onDown?: () => void
 }) {
   const done = entryDone(entry)
   const title = entryTitle(entry)
@@ -74,6 +78,16 @@ export function EntryRow({
         <button className="icon-btn" onClick={onEdit} aria-label="编辑">
           <Icon name="edit" />
         </button>
+      )}
+      {(onUp || onDown) && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <button className="icon-btn" onClick={onUp} disabled={!onUp} aria-label="上移">
+            <Icon name="chevron-up" size={16} />
+          </button>
+          <button className="icon-btn" onClick={onDown} disabled={!onDown} aria-label="下移">
+            <Icon name="chevron-down" size={16} />
+          </button>
+        </div>
       )}
     </div>
   )

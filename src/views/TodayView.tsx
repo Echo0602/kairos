@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useEffect } from 'react'
+import { CarrySheet } from '@/components/CarrySheet'
 import { EntryRow } from '@/components/EntryRow'
 import { Icon } from '@/components/Icon'
 import { ImportSheet } from '@/components/ImportSheet'
@@ -28,11 +29,36 @@ export function TodayView() {
   const [editingItem, setEditingItem] = useState<DayItem | null>(null)
   const [preview, setPreview] = useState<{ url: string; name: string } | null>(null)
   const [importOpen, setImportOpen] = useState(false)
+  const [order, setOrder] = useState<string[]>([])
+  const [sortMode, setSortMode] = useState(false)
+  const [carryOpen, setCarryOpen] = useState(false)
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
+
+  // 切换日期时退出排序态并清空顺序缓存，随后由 effect 载入该日的自定义顺序。
+  if (loadedKey !== dateKey) {
+    setLoadedKey(dateKey)
+    setSortMode(false)
+    setOrder([])
+  }
+
+  useEffect(() => {
+    void store.getDayOrder(dateKey).then(setOrder)
+  }, [dateKey, store])
 
   const entries = useMemo(
-    () => buildPlan(store.todos, store.items, dateKey),
-    [store.todos, store.items, dateKey],
+    () => buildPlan(store.todos, store.items, dateKey, order),
+    [store.todos, store.items, dateKey, order],
   )
+  const movable = entries.filter((e) => e.type !== 'occurrence' && !entryDone(e))
+
+  const move = (i: number, dir: -1 | 1) => {
+    const j = i + dir
+    if (j < 0 || j >= entries.length) return
+    const ids = entries.map((e) => e.id)
+    ;[ids[i], ids[j]] = [ids[j], ids[i]]
+    setOrder(ids)
+    void store.setDayOrder(dateKey, ids)
+  }
   const stats = planStats(entries)
   const streak = useMemo(
     () => computeStreak(store.todos, store.items, DEFAULTS.streakThreshold),
@@ -181,14 +207,47 @@ export function TodayView() {
           </button>
         </div>
       ) : (
-        entries.map((e) => (
-          <EntryRow
-            key={e.id}
-            entry={e}
-            onToggle={() => void store.toggleEntry(e)}
-            onEdit={e.type === 'item' ? () => setEditingItem(e.item) : () => setEditing(e.todo)}
-          />
-        ))
+        <>
+          <div className="row">
+            <span className="small muted">共 {entries.length} 项</span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              {movable.length > 0 && (
+                <button className="btn small" onClick={() => setCarryOpen(true)}>
+                  迁移到次日
+                </button>
+              )}
+              {entries.length > 1 && (
+                <button
+                  className={`btn small${sortMode ? ' primary' : ''}`}
+                  onClick={() => setSortMode((v) => !v)}
+                >
+                  {sortMode ? '完成排序' : '排序'}
+                </button>
+              )}
+            </div>
+          </div>
+          {sortMode && (
+            <div className="small muted">点条目右侧的箭头调整顺序，顺序按天保存。</div>
+          )}
+          {entries.map((e, i) => (
+            <EntryRow
+              key={e.id}
+              entry={e}
+              onToggle={() => void store.toggleEntry(e)}
+              onEdit={
+                sortMode
+                  ? undefined
+                  : e.type === 'item'
+                    ? () => setEditingItem(e.item)
+                    : () => setEditing(e.todo)
+              }
+              onUp={sortMode ? (i > 0 ? () => move(i, -1) : undefined) : undefined}
+              onDown={
+                sortMode ? (i < entries.length - 1 ? () => move(i, 1) : undefined) : undefined
+              }
+            />
+          ))}
+        </>
       )}
 
       {editing !== null && (
@@ -210,6 +269,7 @@ export function TodayView() {
         />
       )}
       {importOpen && <ImportSheet dateKey={dateKey} onClose={() => setImportOpen(false)} />}
+      {carryOpen && <CarrySheet entries={movable} dateKey={dateKey} onClose={() => setCarryOpen(false)} />}
       {preview && <SharePreview dataUrl={preview.url} filename={preview.name} onClose={() => setPreview(null)} />}
     </>
   )

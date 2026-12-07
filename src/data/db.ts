@@ -71,6 +71,15 @@ export async function putSettings(s: Settings): Promise<void> {
   await (await db()).put('kv', s, 'settings')
 }
 
+/** 某一日计划的手动排序（条目 id 序列），未设置过返回 null。 */
+export async function getDayOrder(dateKey: string): Promise<string[] | null> {
+  return ((await (await db()).get('kv', `dayOrder:${dateKey}`)) as string[] | undefined) ?? null
+}
+
+export async function putDayOrder(dateKey: string, ids: string[]): Promise<void> {
+  await (await db()).put('kv', ids, `dayOrder:${dateKey}`)
+}
+
 export async function exportBackup(): Promise<Backup> {
   const [todos, dayItems, sessions, settings] = await Promise.all([
     getAllTodos(),
