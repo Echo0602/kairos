@@ -8,14 +8,14 @@ export function EntryRow({
   entry,
   onToggle,
   onEdit,
-  onUp,
-  onDown,
+  onDragStart,
+  dragging,
 }: {
   entry: PlanEntry
   onToggle: () => void
   onEdit?: () => void
-  onUp?: () => void
-  onDown?: () => void
+  onDragStart?: (e: React.PointerEvent) => void
+  dragging?: boolean
 }) {
   const done = entryDone(entry)
   const title = entryTitle(entry)
@@ -62,7 +62,10 @@ export function EntryRow({
   }
 
   return (
-    <div className={`entry${done ? ' done' : ''}${entry.type === 'task' && entry.overdue && !done ? ' overdue' : ''}`}>
+    <div
+      className={`entry${done ? ' done' : ''}${entry.type === 'task' && entry.overdue && !done ? ' overdue' : ''}${dragging ? ' dragging' : ''}`}
+      data-id={entry.id}
+    >
       <button
         className={`check${done ? ' on' : ''}`}
         onClick={onToggle}
@@ -79,15 +82,14 @@ export function EntryRow({
           <Icon name="edit" />
         </button>
       )}
-      {(onUp || onDown) && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <button className="icon-btn" onClick={onUp} disabled={!onUp} aria-label="上移">
-            <Icon name="chevron-up" size={16} />
-          </button>
-          <button className="icon-btn" onClick={onDown} disabled={!onDown} aria-label="下移">
-            <Icon name="chevron-down" size={16} />
-          </button>
-        </div>
+      {onDragStart && (
+        <button
+          className="icon-btn drag-handle"
+          onPointerDown={onDragStart}
+          aria-label="拖动排序"
+        >
+          <Icon name="grip" />
+        </button>
       )}
     </div>
   )

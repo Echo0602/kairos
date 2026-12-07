@@ -26,7 +26,7 @@ interface StoreValue {
   saveTodo: (todo: Todo) => Promise<void>
   removeTodo: (id: string) => Promise<void>
   toggleEntry: (entry: PlanEntry) => Promise<void>
-  addItem: (dateKey: string, title: string) => Promise<void>
+  addItem: (dateKey: string, title: string) => Promise<string>
   updateItem: (item: DayItem) => Promise<void>
   removeItem: (id: string) => Promise<void>
   getDayOrder: (dateKey: string) => Promise<string[]>
@@ -131,6 +131,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     setItems((prev) => [...prev, item])
     await db.putDayItem(item)
+    return item.id
   }, [items])
 
   const updateItem = useCallback(async (item: DayItem) => {

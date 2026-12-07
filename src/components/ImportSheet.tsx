@@ -3,6 +3,8 @@ import { createWorker } from 'tesseract.js'
 import { emptyTodo } from '@/data/types'
 import { useStore } from '@/data/store'
 import { combineDayTime, fmtDateZh } from '@/lib/date'
+import { newId } from '@/lib/id'
+import { buildPlan } from '@/lib/plan'
 import { parsePlanText, type DraftEntry } from '@/lib/parseplan'
 import { Icon } from './Icon'
 import { Sheet } from './Sheet'
@@ -10,7 +12,15 @@ import { useToast } from '@/hooks/toast'
 
 type Phase = 'input' | 'ocr' | 'drafts'
 
-export function ImportSheet({ dateKey, onClose }: { dateKey: string; onClose: () => void }) {
+export function ImportSheet({
+  dateKey,
+  onClose,
+  onImported,
+}: {
+  dateKey: string
+  onClose: () => void
+  onImported?: (ids: string[]) => void
+}) {
   const store = useStore()
   const toast = useToast()
   const fileRef = useRef<HTMLInputElement>(null)
@@ -56,9 +66,11 @@ export function ImportSheet({ dateKey, onClose }: { dateKey: string; onClose: ()
   const doImport = async () => {
     const picked = drafts.filter((_, i) => checked[i])
     if (picked.length === 0) return
+    const newIds: string[] = []
     for (const d of picked) {
       if (d.kind === 'item') {
-        await store.addItem(dateKey, d.title)
+        const id = await store.addItem(dateKey, d.title)
+        newIds.push(`item:${id}`)
         continue
       }
       const [h, m] = d.startHM.split(':').map(Number)
@@ -69,8 +81,10 @@ export function ImportSheet({ dateKey, onClose }: { dateKey: string; onClose: ()
         if (diff <= 0) diff += 24 * 60
         duration = Math.max(5, diff)
       }
+      const id = newId()
       await store.saveTodo({
         ...emptyTodo(Date.now()),
+        id,
         kind: 'event',
         title: d.title,
         startAt: combineDayTime(dateKey, h, m),
@@ -78,7 +92,14 @@ export function ImportSheet({ dateKey, onClose }: { dateKey: string; onClose: ()
         remind: [...store.settings.defaultRemind],
         leadMin: store.settings.defaultLeadMin,
       })
+      newIds.push(`occ:${id}:${dateKey}`)
     }
+    // 保留来源行顺序：已有条目维持原顺序，刚导入的按勾选顺序接在后面，一起写入当天自定义顺序。
+    const cur = await store.getDayOrder(dateKey)
+    const existing = buildPlan(store.todos, store.items, dateKey, cur).map((e) => e.id)
+    const fullOrder = [...existing, ...newIds]
+    await store.setDayOrder(dateKey, fullOrder)
+    onImported?.(fullOrder)
     toast(`已把 ${picked.length} 条加入 ${fmtDateZh(dateKey)}`)
     onClose()
   }

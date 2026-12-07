@@ -352,6 +352,29 @@ h3 {
   border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
 }
 
+.entry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.entry.dragging {
+  opacity: 0.9;
+  box-shadow: var(--shadow-lg);
+  border-color: var(--accent);
+  cursor: grabbing;
+}
+
+.drag-handle {
+  cursor: grab;
+  touch-action: none;
+  color: var(--text-muted);
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
 /* ---------- 下一件事横幅 ---------- */
 
 .banner {

@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react'
+import { useMemo, useState, useEffect, useRef } from 'react'
 import { CarrySheet } from '@/components/CarrySheet'
 import { EntryRow } from '@/components/EntryRow'
 import { Icon } from '@/components/Icon'
@@ -33,6 +33,9 @@ export function TodayView() {
   const [sortMode, setSortMode] = useState(false)
   const [carryOpen, setCarryOpen] = useState(false)
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
+  const [dragId, setDragId] = useState<string | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const dragMoved = useRef(false)
 
   // 切换日期时退出排序态并清空顺序缓存，随后由 effect 载入该日的自定义顺序。
   if (loadedKey !== dateKey) {
@@ -41,9 +44,12 @@ export function TodayView() {
     setOrder([])
   }
 
+  // getDayOrder 是 store 内 useCallback([]) 的稳定引用，用作依赖可避免每次数据变动都重读，
+  // 顺序的更新统一由「切日期 / 拖动 / 导入回调」三处显式触发。
+  const loadDayOrder = store.getDayOrder
   useEffect(() => {
-    void store.getDayOrder(dateKey).then(setOrder)
-  }, [dateKey, store])
+    void loadDayOrder(dateKey).then(setOrder)
+  }, [dateKey, loadDayOrder])
 
   const entries = useMemo(
     () => buildPlan(store.todos, store.items, dateKey, order),
@@ -51,13 +57,52 @@ export function TodayView() {
   )
   const movable = entries.filter((e) => e.type !== 'occurrence' && !entryDone(e))
 
-  const move = (i: number, dir: -1 | 1) => {
-    const j = i + dir
-    if (j < 0 || j >= entries.length) return
-    const ids = entries.map((e) => e.id)
-    ;[ids[i], ids[j]] = [ids[j], ids[i]]
-    setOrder(ids)
-    void store.setDayOrder(dateKey, ids)
+  // 拖动排序：按住手柄拖动时按指针位置实时把条目插到对应行，松手后一次性写库。
+  useEffect(() => {
+    if (!dragId) return
+    const onMove = (e: PointerEvent) => {
+      const list = listRef.current
+      if (!list) return
+      const rows = [...list.querySelectorAll<HTMLElement>('.entry')]
+      const ids = rows.map((r) => r.dataset.id ?? '')
+      const from = ids.indexOf(dragId)
+      if (from === -1) return
+      let pos = 0
+      for (let i = 0; i < rows.length; i++) {
+        const rect = rows[i].getBoundingClientRect()
+        if (e.clientY > rect.top + rect.height / 2) pos = i + 1
+      }
+      if (pos === from || pos === from + 1) return
+      const next = ids.slice()
+      next.splice(from, 1)
+      next.splice(pos > from ? pos - 1 : pos, 0, dragId)
+      dragMoved.current = true
+      setOrder(next)
+    }
+    const onUp = () => {
+      const list = listRef.current
+      if (list && dragMoved.current) {
+        const ids = [...list.querySelectorAll<HTMLElement>('.entry')].map((r) => r.dataset.id ?? '')
+        void store.setDayOrder(dateKey, ids)
+      }
+      dragMoved.current = false
+      setDragId(null)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+  }, [dragId, dateKey, store])
+
+  const beginDrag = (e: React.PointerEvent, id: string) => {
+    if (!sortMode) return
+    e.preventDefault()
+    dragMoved.current = false
+    setDragId(id)
   }
   const stats = planStats(entries)
   const streak = useMemo(
@@ -227,26 +272,26 @@ export function TodayView() {
             </div>
           </div>
           {sortMode && (
-            <div className="small muted">点条目右侧的箭头调整顺序，顺序按天保存。</div>
+            <div className="small muted">按住条目右侧手柄上下拖动调整顺序，顺序按天保存。</div>
           )}
-          {entries.map((e, i) => (
-            <EntryRow
-              key={e.id}
-              entry={e}
-              onToggle={() => void store.toggleEntry(e)}
-              onEdit={
-                sortMode
-                  ? undefined
-                  : e.type === 'item'
-                    ? () => setEditingItem(e.item)
-                    : () => setEditing(e.todo)
-              }
-              onUp={sortMode ? (i > 0 ? () => move(i, -1) : undefined) : undefined}
-              onDown={
-                sortMode ? (i < entries.length - 1 ? () => move(i, 1) : undefined) : undefined
-              }
-            />
-          ))}
+          <div className="entry-list" ref={listRef}>
+            {entries.map((e) => (
+              <EntryRow
+                key={e.id}
+                entry={e}
+                onToggle={() => void store.toggleEntry(e)}
+                onEdit={
+                  sortMode
+                    ? undefined
+                    : e.type === 'item'
+                      ? () => setEditingItem(e.item)
+                      : () => setEditing(e.todo)
+                }
+                onDragStart={sortMode ? (ev) => beginDrag(ev, e.id) : undefined}
+                dragging={dragId === e.id}
+              />
+            ))}
+          </div>
         </>
       )}
 
@@ -268,7 +313,9 @@ export function TodayView() {
           onClose={() => setEditingItem(null)}
         />
       )}
-      {importOpen && <ImportSheet dateKey={dateKey} onClose={() => setImportOpen(false)} />}
+      {importOpen && (
+        <ImportSheet dateKey={dateKey} onClose={() => setImportOpen(false)} onImported={setOrder} />
+      )}
       {carryOpen && <CarrySheet entries={movable} dateKey={dateKey} onClose={() => setCarryOpen(false)} />}
       {preview && <SharePreview dataUrl={preview.url} filename={preview.name} onClose={() => setPreview(null)} />}
     </>
