@@ -10,12 +10,14 @@ export function EntryRow({
   onEdit,
   onDragStart,
   dragging,
+  rowStyle,
 }: {
   entry: PlanEntry
   onToggle: () => void
   onEdit?: () => void
   onDragStart?: (e: React.PointerEvent) => void
   dragging?: boolean
+  rowStyle?: React.CSSProperties
 }) {
   const done = entryDone(entry)
   const title = entryTitle(entry)
@@ -65,6 +67,7 @@ export function EntryRow({
     <div
       className={`entry${done ? ' done' : ''}${entry.type === 'task' && entry.overdue && !done ? ' overdue' : ''}${dragging ? ' dragging' : ''}`}
       data-id={entry.id}
+      style={rowStyle}
     >
       <button
         className={`check${done ? ' on' : ''}`}

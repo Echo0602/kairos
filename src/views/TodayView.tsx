@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useRef } from 'react'
+import { useMemo, useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { CarrySheet } from '@/components/CarrySheet'
 import { EntryRow } from '@/components/EntryRow'
 import { Icon } from '@/components/Icon'
@@ -34,8 +34,23 @@ export function TodayView() {
   const [carryOpen, setCarryOpen] = useState(false)
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
+  const [dragDelta, setDragDelta] = useState(0)
+  const [overIndex, setOverIndex] = useState(-1)
+  // 渲染期需要的让位几何（起点行号 + 行距），与拖动态同批更新，避免 render 中读 ref。
+  const [dragStart, setDragStart] = useState<{ index: number; step: number } | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
-  const dragMoved = useRef(false)
+  // 拖动期间冻结的各行静态几何与起点，避免实时重排 DOM 造成「跳」。
+  const dragRef = useRef<{
+    ids: string[]
+    tops: number[]
+    heights: number[]
+    startIndex: number
+    step: number
+    startY: number
+    overIndex: number
+  } | null>(null)
+  // 松手后做一次 FLIP：让被拖行从手指位置平滑落回新槽位。
+  const pendingFlip = useRef<{ id: string; beforeTop: number } | null>(null)
 
   // 切换日期时退出排序态并清空顺序缓存，随后由 effect 载入该日的自定义顺序。
   if (loadedKey !== dateKey) {
@@ -46,9 +61,16 @@ export function TodayView() {
 
   // getDayOrder 是 store 内 useCallback([]) 的稳定引用，用作依赖可避免每次数据变动都重读，
   // 顺序的更新统一由「切日期 / 拖动 / 导入回调」三处显式触发。
+  // stale 标记防止切日期时晚回来的旧请求覆盖当前日期的顺序（否则 id 对不上会整体退回默认排序）。
   const loadDayOrder = store.getDayOrder
   useEffect(() => {
-    void loadDayOrder(dateKey).then(setOrder)
+    let stale = false
+    void loadDayOrder(dateKey).then((ids) => {
+      if (!stale) setOrder(ids)
+    })
+    return () => {
+      stale = true
+    }
   }, [dateKey, loadDayOrder])
 
   const entries = useMemo(
@@ -57,53 +79,106 @@ export function TodayView() {
   )
   const movable = entries.filter((e) => e.type !== 'occurrence' && !entryDone(e))
 
-  // 拖动排序：按住手柄拖动时按指针位置实时把条目插到对应行，松手后一次性写库。
-  useEffect(() => {
-    if (!dragId) return
-    const onMove = (e: PointerEvent) => {
-      const list = listRef.current
-      if (!list) return
-      const rows = [...list.querySelectorAll<HTMLElement>('.entry')]
-      const ids = rows.map((r) => r.dataset.id ?? '')
-      const from = ids.indexOf(dragId)
-      if (from === -1) return
-      let pos = 0
-      for (let i = 0; i < rows.length; i++) {
-        const rect = rows[i].getBoundingClientRect()
-        if (e.clientY > rect.top + rect.height / 2) pos = i + 1
+  // 拖动排序：按住手柄后冻结各行几何，被拖行跟手指走、其余行平滑让位；松手一次性写库并做 FLIP 落位。
+  const beginDrag = (e: React.PointerEvent, id: string) => {
+    if (!sortMode) return
+    e.preventDefault()
+    const list = listRef.current
+    if (!list) return
+    const rows = [...list.querySelectorAll<HTMLElement>('.entry')]
+    const ids = rows.map((r) => r.dataset.id ?? '')
+    const startIndex = ids.indexOf(id)
+    if (startIndex === -1) return
+    const rects = rows.map((r) => r.getBoundingClientRect())
+    const d = {
+      ids,
+      tops: rects.map((r) => r.top),
+      heights: rects.map((r) => r.height),
+      startIndex,
+      step: rects[startIndex].height + 14,
+      startY: e.clientY,
+      overIndex: startIndex,
+    }
+    dragRef.current = d
+    setDragId(id)
+    setDragDelta(0)
+    setOverIndex(startIndex)
+    setDragStart({ index: startIndex, step: d.step })
+
+    const onMove = (ev: PointerEvent) => {
+      const delta = ev.clientY - d.startY
+      const floatingCenter = d.tops[d.startIndex] + d.heights[d.startIndex] / 2 + delta
+      let over = 0
+      for (let i = 0; i < d.ids.length; i++) {
+        if (i === d.startIndex) continue
+        if (floatingCenter > d.tops[i] + d.heights[i] / 2) over++
       }
-      if (pos === from || pos === from + 1) return
-      const next = ids.slice()
-      next.splice(from, 1)
-      next.splice(pos > from ? pos - 1 : pos, 0, dragId)
-      dragMoved.current = true
-      setOrder(next)
+      d.overIndex = over
+      setDragDelta(delta)
+      setOverIndex(over)
     }
     const onUp = () => {
-      const list = listRef.current
-      if (list && dragMoved.current) {
-        const ids = [...list.querySelectorAll<HTMLElement>('.entry')].map((r) => r.dataset.id ?? '')
-        void store.setDayOrder(dateKey, ids)
-      }
-      dragMoved.current = false
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      const cur = dragRef.current
+      dragRef.current = null
       setDragId(null)
+      setDragDelta(0)
+      setOverIndex(-1)
+      setDragStart(null)
+      if (!cur || cur.overIndex === cur.startIndex) return
+      const draggedEl = listRef.current?.querySelector<HTMLElement>(
+        `.entry[data-id="${CSS.escape(cur.ids[cur.startIndex])}"]`,
+      )
+      const beforeTop = draggedEl?.getBoundingClientRect().top ?? 0
+      const next = cur.ids.slice()
+      const [moved] = next.splice(cur.startIndex, 1)
+      next.splice(cur.overIndex, 0, moved)
+      pendingFlip.current = { id: cur.ids[cur.startIndex], beforeTop }
+      setOrder(next)
+      void store.setDayOrder(dateKey, next)
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
-    return () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
-    }
-  }, [dragId, dateKey, store])
-
-  const beginDrag = (e: React.PointerEvent, id: string) => {
-    if (!sortMode) return
-    e.preventDefault()
-    dragMoved.current = false
-    setDragId(id)
   }
+
+  // order 变化后（含松手落位）执行 FLIP：把被拖行临时移回手指位置，再动画归零。
+  useLayoutEffect(() => {
+    const flip = pendingFlip.current
+    if (!flip) return
+    pendingFlip.current = null
+    const el = listRef.current?.querySelector<HTMLElement>(`.entry[data-id="${CSS.escape(flip.id)}"]`)
+    if (!el) return
+    const dy = flip.beforeTop - el.getBoundingClientRect().top
+    if (Math.abs(dy) < 1) return
+    el.style.transition = 'none'
+    el.style.transform = `translateY(${dy}px)`
+    requestAnimationFrame(() => {
+      el.style.transition = 'transform 0.18s'
+      el.style.transform = ''
+    })
+  }, [order])
+
+  // 依据拖动状态计算某一行的内联样式：被拖行跟手、其余行按让位方向平移。
+  const rowStyleFor = (i: number, id: string): React.CSSProperties | undefined => {
+    if (dragId === null || !dragStart) return undefined
+    if (id === dragId) {
+      return {
+        transform: `translateY(${dragDelta}px) scale(1.02)`,
+        transition: 'none',
+        position: 'relative',
+        zIndex: 10,
+      }
+    }
+    if (overIndex < 0) return undefined
+    let shift = 0
+    if (overIndex > dragStart.index && i > dragStart.index && i <= overIndex) shift = -dragStart.step
+    else if (overIndex < dragStart.index && i >= overIndex && i < dragStart.index) shift = dragStart.step
+    return shift ? { transform: `translateY(${shift}px)` } : undefined
+  }
+
   const stats = planStats(entries)
   const streak = useMemo(
     () => computeStreak(store.todos, store.items, DEFAULTS.streakThreshold),
@@ -275,7 +350,7 @@ export function TodayView() {
             <div className="small muted">按住条目右侧手柄上下拖动调整顺序，顺序按天保存。</div>
           )}
           <div className="entry-list" ref={listRef}>
-            {entries.map((e) => (
+            {entries.map((e, i) => (
               <EntryRow
                 key={e.id}
                 entry={e}
@@ -289,6 +364,7 @@ export function TodayView() {
                 }
                 onDragStart={sortMode ? (ev) => beginDrag(ev, e.id) : undefined}
                 dragging={dragId === e.id}
+                rowStyle={rowStyleFor(i, e.id)}
               />
             ))}
           </div>

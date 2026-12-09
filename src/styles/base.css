@@ -316,7 +316,7 @@ h3 {
   border-radius: var(--radius-sm);
   background: var(--surface);
   border: 1px solid var(--border);
-  transition: opacity 0.2s, background 0.15s;
+  transition: opacity 0.2s, background 0.15s, transform 0.18s;
 }
 
 .entry:active {

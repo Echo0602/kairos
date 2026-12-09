@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useStore } from '@/data/store'
 import { addDaysKey, fmtDateZh } from '@/lib/date'
-import { entryTitle, type PlanEntry } from '@/lib/plan'
+import { buildPlan, entryTitle, type PlanEntry } from '@/lib/plan'
 import { Icon } from './Icon'
 import { Sheet } from './Sheet'
 import { useToast } from '@/hooks/toast'
@@ -23,10 +23,23 @@ export function CarrySheet({
   const run = async () => {
     const picked = entries.filter((_, i) => checked[i])
     if (picked.length === 0) return
+    const movedIds: string[] = []
     for (const e of picked) {
-      if (e.type === 'item') await store.updateItem({ ...e.item, dateKey: next })
-      else if (e.type === 'task') await store.saveTodo({ ...e.todo, dueDate: next })
+      if (e.type === 'item') {
+        await store.updateItem({ ...e.item, dateKey: next })
+        movedIds.push(`item:${e.item.id}`)
+      } else if (e.type === 'task') {
+        await store.saveTodo({ ...e.todo, dueDate: next })
+        movedIds.push(`task:${e.todo.id}`)
+      }
     }
+    // 迁移项按勾选时的先后追加到次日已有计划之后，并写入次日的自定义顺序，
+    // 否则次日打开会走默认排序（临时项按 order 倒序、任务按截止时刻）把顺序打乱。
+    const cur = await store.getDayOrder(next)
+    const existing = buildPlan(store.todos, store.items, next, cur)
+      .map((e) => e.id)
+      .filter((id) => !movedIds.includes(id))
+    await store.setDayOrder(next, [...existing, ...movedIds])
     toast(`已迁移 ${picked.length} 条到 ${fmtDateZh(next)}`)
     onClose()
   }
