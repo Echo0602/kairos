@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '@/components/Icon'
 import { useToast } from '@/hooks/toast'
 import { APP, DEFAULTS, REMIND_METHODS, THEMES, type RemindMethod, type ThemeId } from '@/config'
@@ -13,6 +13,23 @@ export function SettingsView() {
   const fileRef = useRef<HTMLInputElement>(null)
   const importMode = useRef<'merge' | 'replace'>('merge')
   const [accentDraft, setAccentDraft] = useState(store.settings.accent ?? '#31594b')
+  const [visits, setVisits] = useState<{ pv: string; uv: string } | null>(null)
+
+  useEffect(() => {
+    let tries = 0
+    let timer = 0
+    const read = () => {
+      const pv = document.getElementById('busuanzi_value_site_pv')?.textContent?.trim()
+      const uv = document.getElementById('busuanzi_value_site_uv')?.textContent?.trim()
+      if (pv || uv) {
+        setVisits({ pv: pv || '—', uv: uv || '—' })
+        return
+      }
+      if (tries++ < 20) timer = window.setTimeout(read, 300)
+    }
+    read()
+    return () => window.clearTimeout(timer)
+  }, [])
 
   const pickFile = (mode: 'merge' | 'replace') => {
     importMode.current = mode
@@ -175,6 +192,12 @@ export function SettingsView() {
           在手机上用浏览器打开后「添加到主屏幕」，就能像 App 一样全屏使用，离线也能打开。
           <br />
           完成度 ≥ {Math.round(DEFAULTS.streakThreshold * 100)}% 记为达标一天。
+          {visits && (
+            <>
+              <br />
+              本站累计访问 {visits.pv} 次 · 访客 {visits.uv} 人
+            </>
+          )}
         </p>
       </div>
     </>

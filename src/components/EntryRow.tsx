@@ -8,14 +8,14 @@ export function EntryRow({
   entry,
   onToggle,
   onEdit,
-  onDragStart,
+  onRowPointerDown,
   dragging,
   rowStyle,
 }: {
   entry: PlanEntry
   onToggle: () => void
   onEdit?: () => void
-  onDragStart?: (e: React.PointerEvent) => void
+  onRowPointerDown?: (e: React.PointerEvent) => void
   dragging?: boolean
   rowStyle?: React.CSSProperties
 }) {
@@ -68,6 +68,7 @@ export function EntryRow({
       className={`entry${done ? ' done' : ''}${entry.type === 'task' && entry.overdue && !done ? ' overdue' : ''}${dragging ? ' dragging' : ''}`}
       data-id={entry.id}
       style={rowStyle}
+      onPointerDown={onRowPointerDown}
     >
       <button
         className={`check${done ? ' on' : ''}`}
@@ -83,15 +84,6 @@ export function EntryRow({
       {onEdit && (
         <button className="icon-btn" onClick={onEdit} aria-label="编辑">
           <Icon name="edit" />
-        </button>
-      )}
-      {onDragStart && (
-        <button
-          className="icon-btn drag-handle"
-          onPointerDown={onDragStart}
-          aria-label="拖动排序"
-        >
-          <Icon name="grip" />
         </button>
       )}
     </div>

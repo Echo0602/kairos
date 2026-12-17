@@ -317,6 +317,11 @@ h3 {
   background: var(--surface);
   border: 1px solid var(--border);
   transition: opacity 0.2s, background 0.15s, transform 0.18s;
+  /* 长按拖动时避免被系统的文字选中/放大镜/双击缩放手势抢走。 */
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .entry:active {
@@ -362,16 +367,6 @@ h3 {
   opacity: 0.9;
   box-shadow: var(--shadow-lg);
   border-color: var(--accent);
-  cursor: grabbing;
-}
-
-.drag-handle {
-  cursor: grab;
-  touch-action: none;
-  color: var(--text-muted);
-}
-
-.drag-handle:active {
   cursor: grabbing;
 }
 

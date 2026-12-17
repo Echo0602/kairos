@@ -14,7 +14,7 @@ import { DEFAULTS } from '@/config'
 import { useStore } from '@/data/store'
 import type { DayItem, Todo } from '@/data/types'
 import { addDaysKey, fmtDateZh, fmtTimeRange, todayKey } from '@/lib/date'
-import { buildPlan, entryDone, entryTitle, planStats } from '@/lib/plan'
+import { buildPlan, entryDone, entryTitle, planStats, type PlanEntry } from '@/lib/plan'
 import { renderCard, type CardLine } from '@/lib/sharecard'
 import { computeStreak } from '@/lib/stats'
 
@@ -30,7 +30,6 @@ export function TodayView() {
   const [preview, setPreview] = useState<{ url: string; name: string } | null>(null)
   const [importOpen, setImportOpen] = useState(false)
   const [order, setOrder] = useState<string[]>([])
-  const [sortMode, setSortMode] = useState(false)
   const [carryOpen, setCarryOpen] = useState(false)
   const [loadedKey, setLoadedKey] = useState<string | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
@@ -39,6 +38,10 @@ export function TodayView() {
   // 渲染期需要的让位几何（起点行号 + 行距），与拖动态同批更新，避免 render 中读 ref。
   const [dragStart, setDragStart] = useState<{ index: number; step: number } | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  // 长按计时中的手势状态：超过移动阈值判定为滚动、提前松手判定为轻点，均取消长按。
+  const pressRef = useRef<{ id: string; startY: number; lastY: number; moved: boolean; timer: number } | null>(null)
+  // 长按拖动结束后短暂置真，吞掉紧随其后的 click，避免误开编辑器。
+  const justDragged = useRef(false)
   // 拖动期间冻结的各行静态几何与起点，避免实时重排 DOM 造成「跳」。
   const dragRef = useRef<{
     ids: string[]
@@ -52,10 +55,9 @@ export function TodayView() {
   // 松手后做一次 FLIP：让被拖行从手指位置平滑落回新槽位。
   const pendingFlip = useRef<{ id: string; beforeTop: number } | null>(null)
 
-  // 切换日期时退出排序态并清空顺序缓存，随后由 effect 载入该日的自定义顺序。
+  // 切换日期时清空顺序缓存，随后由 effect 载入该日的自定义顺序。
   if (loadedKey !== dateKey) {
     setLoadedKey(dateKey)
-    setSortMode(false)
     setOrder([])
   }
 
@@ -79,10 +81,8 @@ export function TodayView() {
   )
   const movable = entries.filter((e) => e.type !== 'occurrence' && !entryDone(e))
 
-  // 拖动排序：按住手柄后冻结各行几何，被拖行跟手指走、其余行平滑让位；松手一次性写库并做 FLIP 落位。
-  const beginDrag = (e: React.PointerEvent, id: string) => {
-    if (!sortMode) return
-    e.preventDefault()
+  // 开始拖动：冻结各行几何，被拖行跟手指走、其余行平滑让位；松手一次性写库并做 FLIP 落位。
+  const startDrag = (id: string, startY: number) => {
     const list = listRef.current
     if (!list) return
     const rows = [...list.querySelectorAll<HTMLElement>('.entry')]
@@ -96,15 +96,19 @@ export function TodayView() {
       heights: rects.map((r) => r.height),
       startIndex,
       step: rects[startIndex].height + 14,
-      startY: e.clientY,
+      startY,
       overIndex: startIndex,
     }
     dragRef.current = d
+    justDragged.current = true
     setDragId(id)
     setDragDelta(0)
     setOverIndex(startIndex)
     setDragStart({ index: startIndex, step: d.step })
 
+    // 拖动期间禁止页面跟随滚动，否则静态几何会失效。
+    const blockScroll = (ev: TouchEvent) => ev.preventDefault()
+    document.addEventListener('touchmove', blockScroll, { passive: false })
     const onMove = (ev: PointerEvent) => {
       const delta = ev.clientY - d.startY
       const floatingCenter = d.tops[d.startIndex] + d.heights[d.startIndex] / 2 + delta
@@ -121,12 +125,17 @@ export function TodayView() {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
+      document.removeEventListener('touchmove', blockScroll)
       const cur = dragRef.current
       dragRef.current = null
       setDragId(null)
       setDragDelta(0)
       setOverIndex(-1)
       setDragStart(null)
+      // click 紧跟 pointerup 触发，吞掉后即刻复位，别影响下一次正常轻点。
+      window.setTimeout(() => {
+        justDragged.current = false
+      }, 60)
       if (!cur || cur.overIndex === cur.startIndex) return
       const draggedEl = listRef.current?.querySelector<HTMLElement>(
         `.entry[data-id="${CSS.escape(cur.ids[cur.startIndex])}"]`,
@@ -142,6 +151,52 @@ export function TodayView() {
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
+  }
+
+  // 长按条目进入拖动：按下先起 380ms 计时，期间移动超阈值＝滚动、提前松手＝轻点，都取消长按。
+  const onRowPointerDown = (e: React.PointerEvent, id: string) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    if ((e.target as HTMLElement).closest('.check')) return // 勾选框只管完成，不参与拖动
+    const startY = e.clientY
+    pressRef.current = { id, startY, lastY: startY, moved: false, timer: 0 }
+    const p = pressRef.current
+    const clear = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      pressRef.current = null
+    }
+    const onMove = (ev: PointerEvent) => {
+      const cur = pressRef.current
+      if (!cur) return
+      cur.lastY = ev.clientY
+      if (Math.abs(ev.clientY - cur.startY) > 10) {
+        cur.moved = true
+        window.clearTimeout(cur.timer)
+        clear()
+      }
+    }
+    const onUp = () => {
+      window.clearTimeout(p.timer)
+      clear()
+    }
+    p.timer = window.setTimeout(() => {
+      const cur = pressRef.current
+      if (!cur || cur.moved) return
+      const { id: dragItemId, lastY } = cur
+      clear()
+      navigator.vibrate?.(12)
+      startDrag(dragItemId, lastY)
+    }, 380)
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  const openEditor = (e: PlanEntry) => {
+    if (justDragged.current) return
+    if (e.type === 'item') setEditingItem(e.item)
+    else setEditing(e.todo)
   }
 
   // order 变化后（含松手落位）执行 FLIP：把被拖行临时移回手指位置，再动画归零。
@@ -336,18 +391,10 @@ export function TodayView() {
                   迁移到次日
                 </button>
               )}
-              {entries.length > 1 && (
-                <button
-                  className={`btn small${sortMode ? ' primary' : ''}`}
-                  onClick={() => setSortMode((v) => !v)}
-                >
-                  {sortMode ? '完成排序' : '排序'}
-                </button>
-              )}
             </div>
           </div>
-          {sortMode && (
-            <div className="small muted">按住条目右侧手柄上下拖动调整顺序，顺序按天保存。</div>
+          {entries.length > 1 && (
+            <div className="small muted">长按任意条目可上下拖动排序，顺序按天保存。</div>
           )}
           <div className="entry-list" ref={listRef}>
             {entries.map((e, i) => (
@@ -355,14 +402,8 @@ export function TodayView() {
                 key={e.id}
                 entry={e}
                 onToggle={() => void store.toggleEntry(e)}
-                onEdit={
-                  sortMode
-                    ? undefined
-                    : e.type === 'item'
-                      ? () => setEditingItem(e.item)
-                      : () => setEditing(e.todo)
-                }
-                onDragStart={sortMode ? (ev) => beginDrag(ev, e.id) : undefined}
+                onEdit={() => openEditor(e)}
+                onRowPointerDown={(ev) => onRowPointerDown(ev, e.id)}
                 dragging={dragId === e.id}
                 rowStyle={rowStyleFor(i, e.id)}
               />

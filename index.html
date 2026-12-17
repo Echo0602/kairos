@@ -15,6 +15,12 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- 不蒜子累计访问计数（仅读取数字，展示交给 React；holder 保持隐藏） -->
+    <div id="bsz-holder" style="display:none">
+      <span id="busuanzi_container_site_pv"><span id="busuanzi_value_site_pv"></span></span>
+      <span id="busuanzi_container_site_uv"><span id="busuanzi_value_site_uv"></span></span>
+    </div>
+    <script async src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
